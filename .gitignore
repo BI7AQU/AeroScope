@@ -1,0 +1,14 @@
+node_modules/
+dist/
+.env
+.tmp/
+*.log
+.DS_Store
+.workbuddy/
+
+# Runtime lookup caches (kept locally for offline use, not committed)
+server/data/aircraft/
+server/data/routes/
+server/data/logos/
+server/data/photos/
+server/data/settings.json

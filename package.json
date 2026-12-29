@@ -1,0 +1,30 @@
+{
+  "name": "aeroscope-adsb-radar",
+  "version": "1.0.0",
+  "private": true,
+  "description": "AeroScope — 连接 rtl1090 30003 端口并实时显示空中交通的 Web 雷达（Vue 3 + Leaflet + WebSocket）",
+  "type": "module",
+  "engines": {
+    "node": ">=20.19"
+  },
+  "scripts": {
+    "start": "node server/index.js",
+    "dev:server": "node --watch server/index.js",
+    "dev:web": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "probe": "node scripts/test-feed.mjs",
+    "test": "node --test tests/*.test.js"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "leaflet": "^1.9.4",
+    "vue": "^3.5.48",
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "^6.1.2",
+    "playwright-core": "^1.66.1",
+    "vite": "^8.4.6"
+  }
+}
