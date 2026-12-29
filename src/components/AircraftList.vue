@@ -2,7 +2,8 @@
 import { computed, nextTick, ref, watch } from 'vue';
 import AppIcon from './AppIcon.vue';
 import PlaneGlyph from './PlaneGlyph.vue';
-import { airlineForCallsign, airlineMetaForCallsign, formatCallsign } from '../data/airlines.js';
+import { airlineForCallsign, formatCallsign, resolveAirlineIata } from '../data/airlines.js';
+import { airlineLogoUrl } from '../data/airlineLogos.js';
 import {
   altitudeColor,
   hexToRgba,
@@ -77,10 +78,9 @@ const tabs = computed(() => [
   { key: 'alert', label: '告警', count: items.value.filter((item) => item.alerting).length },
 ]);
 
-/** Airline logo via the server's disk-cached proxy (works offline once seen). */
+/** Airline logo from build-time bundled assets (fully offline, 250+ airlines). */
 function logoUrl(ac) {
-  const iata = ac.airlineIata || airlineMetaForCallsign(ac.callsign)?.iata || null;
-  return iata ? `/api/logo/${encodeURIComponent(iata)}.png` : null;
+  return airlineLogoUrl(resolveAirlineIata(ac));
 }
 
 function onLogoError(event) {

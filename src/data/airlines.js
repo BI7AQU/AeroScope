@@ -1,9 +1,11 @@
 /**
  * Common Chinese airline designators keyed by ICAO callsign prefix (first three
  * letters of an airline callsign). Used to enrich the UI with a Chinese name
- * and the IATA code needed for airline logos; unknown prefixes are shown
- * without an operator rather than guessed.
+ * and the IATA code needed for airline logos; unknown prefixes fall back to the
+ * generated global ICAO->IATA map.
  */
+import { ICAO_TO_IATA } from './airlineIcaoIata.js';
+
 const AIRLINES = Object.freeze({
   CES: { name: '中国东方航空', iata: 'MU' },
   CCA: { name: '中国国际航空', iata: 'CA' },
@@ -60,16 +62,33 @@ export function airlineMetaForCallsign(callsign) {
 }
 
 /**
+ * Resolve the IATA designator used for logo lookup on a tracked aircraft.
+ * Order: adsbdb route info -> known Chinese table (by callsign prefix) ->
+ * adsbdb operator ICAO -> route airline ICAO -> callsign prefix via the
+ * generated global ICAO->IATA map (238 airlines).
+ */
+export function resolveAirlineIata(ac) {
+  if (!ac) return null;
+  if (ac.airlineIata) return ac.airlineIata;
+  const prefix = airlineCodeForCallsign(ac.callsign);
+  const fromTable = prefix && AIRLINES[prefix]?.iata;
+  if (fromTable) return fromTable;
+  if (ac.operatorIcao && ICAO_TO_IATA[ac.operatorIcao]) return ICAO_TO_IATA[ac.operatorIcao];
+  if (ac.airlineIcao && ICAO_TO_IATA[ac.airlineIcao]) return ICAO_TO_IATA[ac.airlineIcao];
+  return (prefix && ICAO_TO_IATA[prefix]) || null;
+}
+
+/**
  * Format a callsign / flight number for display under the global IATA/ICAO
  * code-mode switch. In IATA mode the ICAO airline prefix is converted to its
- * IATA designator when known (CES2081 -> MU2081); unknown prefixes and ICAO
- * mode return the callsign unchanged.
+ * IATA designator when known (CES2081 -> MU2081, UAL123 -> UA123); unknown
+ * prefixes and ICAO mode return the callsign unchanged.
  */
 export function formatCallsign(callsign, mode) {
   if (!callsign || typeof callsign !== 'string') return callsign || null;
   if (mode !== 'iata') return callsign;
   const code = airlineCodeForCallsign(callsign);
   if (!code) return callsign;
-  const iata = AIRLINES[code]?.iata;
+  const iata = AIRLINES[code]?.iata || ICAO_TO_IATA[code];
   return iata ? iata + callsign.slice(3) : callsign;
 }

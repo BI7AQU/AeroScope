@@ -10,6 +10,20 @@ const props = defineProps({
 
 const emit = defineEmits(['close', 'save', 'pick-receiver']);
 
+const cacheState = ref('idle');
+
+/** Ask the server to wipe its disk caches (aircraft / routes / photos). */
+async function clearCache() {
+  cacheState.value = 'working';
+  try {
+    const res = await fetch('/api/cache/clear', { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+    cacheState.value = res.ok && data.ok ? 'done' : 'error';
+  } catch {
+    cacheState.value = 'error';
+  }
+}
+
 function initialCoord(override, fallback) {
   const value = override != null ? override : fallback;
   return value == null || !Number.isFinite(value) ? '' : String(value);
@@ -403,6 +417,18 @@ onMounted(() => {
               <span>目标超时</span>
               <b>{{ Math.round((server.ttlMs || 300000) / 1000) }} 秒无报文后移除</b>
             </div>
+            <div class="source-row source-row--action">
+              <span>档案缓存</span>
+              <button
+                type="button"
+                class="btn btn-ghost btn-small"
+                :disabled="cacheState === 'working'"
+                @click="clearCache"
+              >
+                {{ cacheState === 'working' ? '清理中…' : cacheState === 'done' ? '已清理' : cacheState === 'error' ? '失败，点击重试' : '清理缓存' }}
+              </button>
+            </div>
+            <p class="section-hint is-subtle">清理机型档案、航线与照片缓存，下次显示时重新联网获取。</p>
           </section>
         </div>
 

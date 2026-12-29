@@ -14,7 +14,7 @@
 - **航司 Logo**：列表实时显示航司标识
 - **IATA / ICAO 统一切换**：一个开关同时控制呼号（如 `MU2081` ↔ `CES2081`）与机场三/四字码显示
 - **观测站选点**：在地图上点选接收机位置，测距环与距离/方位随动
-- **本地缓存**：机型档案、航线、航司 logo、飞机照片全部落盘缓存，看过一次离线也能用
+- **航司 logo 本地内置**：36 家中国航司 logo（SVG/PNG）随程序打包，零联网获取
 - **目标超时可调**：30 秒 – 2 小时，持久化保存
 
 ## 快速开始
@@ -79,8 +79,8 @@ npm run build        # 生产构建到 dist/
 ```
 server/          Node.js 后端（Express + ws）
   adsb/            SBS 报文解析、目标跟踪、TCP 数据源
-  services/        档案/航线/logo/照片富化与磁盘缓存、机场数据
-  data/            运行时缓存（aircraft/routes/logos/photos，gitignore）
+  services/        档案/航线/照片富化与磁盘缓存、机场数据
+  data/            运行时缓存（aircraft/routes/photos，gitignore）
 src/             Vue 3 前端（Vite + Leaflet）
 shared/          前后端共用的大地计算工具
 scripts/         机场数据集构建、数据源探测脚本
@@ -90,7 +90,7 @@ tests/           单元测试
 ## 数据来源与致谢
 
 - 航空器档案与航线：[adsbdb.com](https://www.adsbdb.com) 公共 API
-- 航司 Logo：[Kiwi.com](https://images.kiwi.com) 公开 CDN
+- 航司 Logo（内置）：主要航司 SVG 来自 [soaring-symbols](https://github.com/soaring-symbols/soaring-symbols)（MIT），其余来自 [Kiwi.com](https://images.kiwi.com) 与 [Jxck-S/airline-logos](https://github.com/Jxck-S/airline-logos) 公开资源
 - 机场与跑道数据：[OurAirports](https://ourairports.com/data.html)（构建脚本内置）
 - 地图瓦片：腾讯地图、高德地图、OpenStreetMap、Esri
 

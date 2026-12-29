@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { existsSync } from 'node:fs';
@@ -10,7 +11,6 @@ import { AircraftTracker } from './adsb/tracker.js';
 import { BaseStationFeed } from './adsb/feed.js';
 import { AirInfoService } from './services/airinfo.js';
 import { AirportService } from './services/airports.js';
-import { LogoService } from './services/logo.js';
 import { PhotoService } from './services/photo.js';
 
 loadDotEnv();
@@ -43,7 +43,6 @@ let shuttingDown = false;
 
 const airInfo = new AirInfoService({ dataDir: config.dataDir });
 const airportService = new AirportService({ dataFile: `${config.dataDir}/airports.json` });
-const logoService = new LogoService({ dir: `${config.dataDir}/logos` });
 const photoService = new PhotoService({ dir: `${config.dataDir}/photos` });
 
 // Looked-up values are attached to tracker aircraft objects so every broadcast
@@ -220,26 +219,6 @@ app.get('/api/airports', (req, res) => {
   sendJson(res, 200, { count: airports.length, airports });
 });
 
-/** Airline logo proxy with on-disk cache (offline-friendly). */
-app.get('/api/logo/:code', async (req, res) => {
-  const code = String(req.params.code || '')
-    .toUpperCase()
-    .replace(/\.PNG$/, '');
-  if (!/^[A-Z0-9]{2,3}$/.test(code)) {
-    sendJson(res, 400, { error: 'invalid airline code' });
-    return;
-  }
-  const buf = await logoService.get(code);
-  if (!buf) {
-    sendJson(res, 404, { error: 'logo unavailable' });
-    return;
-  }
-  res.status(200);
-  res.setHeader('Content-Type', 'image/png');
-  res.setHeader('Cache-Control', 'public, max-age=604800');
-  res.send(buf);
-});
-
 /** Aircraft photo proxy with on-disk cache (offline-friendly). */
 app.get('/api/photo/:hex', async (req, res) => {
   const hex = String(req.params.hex || '').toUpperCase();
@@ -253,6 +232,29 @@ app.get('/api/photo/:hex', async (req, res) => {
   res.setHeader('Content-Type', photoService.contentType(buf));
   res.setHeader('Cache-Control', 'public, max-age=2592000');
   res.send(buf);
+});
+
+/** Clear on-disk lookup caches (aircraft profiles, routes, photos). */
+app.post('/api/cache/clear', (req, res) => {
+  const cleared = {};
+  for (const dir of ['aircraft', 'routes', 'photos']) {
+    const target = path.join(config.dataDir, dir);
+    let files = 0;
+    try {
+      if (fs.existsSync(target)) {
+        for (const entry of fs.readdirSync(target)) {
+          fs.rmSync(path.join(target, entry), { recursive: true, force: true });
+          files += 1;
+        }
+      }
+      cleared[dir] = files;
+    } catch (error) {
+      console.warn(`[cache] clear ${dir} failed:`, error?.message);
+      cleared[dir] = -1;
+    }
+  }
+  const ok = Object.values(cleared).every((n) => n >= 0);
+  sendJson(res, ok ? 200 : 500, { ok, cleared });
 });
 
 app.use('/api', (req, res) => {

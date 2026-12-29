@@ -2,7 +2,8 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import AppIcon from './AppIcon.vue';
 import PlaneGlyph from './PlaneGlyph.vue';
-import { airlineForCallsign, airlineMetaForCallsign, formatCallsign } from '../data/airlines.js';
+import { airlineForCallsign, airlineMetaForCallsign, formatCallsign, resolveAirlineIata } from '../data/airlines.js';
+import { airlineLogoUrl } from '../data/airlineLogos.js';
 import {
   SPECIAL_SQUAWKS,
   altitudeColor,
@@ -47,6 +48,8 @@ const operator = computed(() => {
   const meta = airlineMetaForCallsign(a.callsign);
   return meta?.name || airlineForCallsign(a.callsign) || null;
 });
+
+const heroLogo = computed(() => airlineLogoUrl(resolveAirlineIata(ac.value)));
 
 const info = computed(() => {
   const a = ac.value;
@@ -96,9 +99,14 @@ const fr24Url = computed(() =>
   info.value.reg ? `https://www.flightradar24.com/data/aircraft/${encodeURIComponent(info.value.reg)}` : null,
 );
 
-const variflightUrl = computed(() =>
-  info.value.reg ? `https://www.variflight.com/search?q=${encodeURIComponent(info.value.reg)}` : null,
-);
+/** VariFlight searches by flight number, not by registration. */
+const variflightUrl = computed(() => {
+  const flightNo = formatCallsign(ac.value.callsign, 'iata');
+  if (!flightNo) return null;
+  const d = new Date();
+  const fdate = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  return `https://www.variflight.com/flight/fnum/${encodeURIComponent(flightNo)}.html?AE71649A58c77&fdate=${fdate}`;
+});
 const hasPosition = computed(() => ac.value.lat != null && ac.value.lon != null);
 
 const accentStyle = computed(() => ({
@@ -370,6 +378,13 @@ onBeforeUnmount(() => {
       <div class="hero-identity">
         <div class="hero-glyph" aria-hidden="true">
           <PlaneGlyph :heading="ac.track ?? 0" />
+          <img
+            v-if="heroLogo"
+            class="hero-logo"
+            :src="heroLogo"
+            alt=""
+            @error="($event.target)?.classList?.add('is-broken')"
+          />
         </div>
         <div class="hero-names">
           <h2 class="hero-callsign">{{ heroCallsign }}</h2>
@@ -442,7 +457,17 @@ onBeforeUnmount(() => {
       <section v-if="route" class="route-card" aria-label="航线信息">
         <div class="route-head">
           <span class="profile-title">航线</span>
-          <span class="route-flight">{{ routeAirline.name || '' }} {{ routeAirline.flightNo || '' }}</span>
+          <span class="route-flight">
+            <img
+              v-if="heroLogo"
+              class="route-logo"
+              :src="heroLogo"
+              alt=""
+              loading="lazy"
+              @error="($event.target)?.classList?.add('is-hidden')"
+            />
+            {{ routeAirline.name || '' }} {{ routeAirline.flightNo || '' }}
+          </span>
         </div>
         <div class="route-ports">
           <div class="route-port">
@@ -458,9 +483,9 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <div v-if="fr24Url || variflightUrl" class="route-links">
-          <span class="route-links-hint">按注册号查询：</span>
-          <a v-if="fr24Url" :href="fr24Url" target="_blank" rel="noopener noreferrer">FR24</a>
-          <a v-if="variflightUrl" :href="variflightUrl" target="_blank" rel="noopener noreferrer">飞常准</a>
+          <span class="route-links-hint">外部查询：</span>
+          <a v-if="fr24Url" :href="fr24Url" target="_blank" rel="noopener noreferrer" title="按注册号查询机队动态">FR24</a>
+          <a v-if="variflightUrl" :href="variflightUrl" target="_blank" rel="noopener noreferrer" title="按航班号查询起降动态">飞常准</a>
         </div>
       </section>
       <div v-else-if="routePending" class="route-card route-card--pending" role="status">
