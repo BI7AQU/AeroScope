@@ -1,6 +1,8 @@
 import { DiskCache } from './diskcache.js';
 
 const ADSBDB_BASE = 'https://api.adsbdb.com/v0';
+const PSP_BASE = 'https://api.planespotters.net/pub/photos/hex';
+const PSP_UA = 'AeroScope/1.0 (+https://github.com/BI7AQU/AeroScope)';
 const AIRCRAFT_TTL_MS = 30 * 24 * 3600 * 1000; // registrations/types are static
 const AIRCRAFT_MISS_TTL_MS = 24 * 3600 * 1000;
 const ROUTE_TTL_MS = 30 * 60 * 1000; // a callsign's route can change between legs
@@ -53,6 +55,64 @@ export function normalizeAircraft(raw, hex) {
     operatorIcao: a.registered_owner_operator_flag_code || null,
     photoUrl: a.url_photo_thumbnail || a.url_photo || null,
   };
+}
+
+const MANUFACTURERS = new Set([
+  'airbus', 'boeing', 'atr', 'bombardier', 'embraer', 'comac', 'dehavilland',
+  'fokker', 'saab', 'antonov', 'ilyushin', 'tupolev', 'sukhoi', 'yakovlev',
+  'lockheed', 'mcdonnell', 'douglass', 'gulfstream', 'dassault', 'cessna',
+  'beechcraft', 'piper', 'hawker', 'learjet', 'diamond', 'cirrus', 'xian',
+  'shanghai', 'harbin',
+]);
+
+/**
+ * Derive registration / operator / type from a planespotters photo page slug,
+ * e.g. "b-8875-chengdu-airlines-airbus-a320-214-wl" — a coarse fallback used
+ * only when the primary source is unavailable. Best effort by design.
+ */
+export function normalizePlanespotters(raw) {
+  const photo = raw?.photos?.[0];
+  if (!photo?.link || !photo?.thumbnail_large?.src) return { miss: true };
+  const tail = String(photo.link.split('/photo/')[1] || '').split('?')[0].split('/').pop();
+  if (!tail) return { miss: true };
+
+  // Registration sits at the head of the slug, hyphenated (b-8875) or plain
+  // (n123ab); the remainder is operator + manufacturer + model.
+  let registration = null;
+  let remainder = null;
+  const hyphenated = tail.match(/^([a-z]-[a-z0-9]{2,6})-(.+)$/i);
+  const plain = hyphenated ? null : tail.match(/^([a-z][a-z0-9]{1,6})-(.+)$/i);
+  if (hyphenated) {
+    registration = hyphenated[1].toUpperCase();
+    remainder = hyphenated[2];
+  } else if (plain && /^[a-z]\d/.test(plain[1])) {
+    registration = plain[1].toUpperCase();
+    remainder = plain[2];
+  }
+  if (!registration || !remainder) return { miss: true };
+
+  const tokens = remainder.split('-').filter(Boolean);
+  if (tokens.length < 2) return { miss: true };
+
+  // Rejoin model suffixes the slug split apart, e.g. "a320" + "214" -> "a320-214".
+  const merged = [];
+  for (const t of tokens) {
+    if (/^\d+$/.test(t) && merged.length && /^[a-z]{1,4}\d*$/i.test(merged[merged.length - 1])) {
+      merged[merged.length - 1] = `${merged[merged.length - 1]}-${t}`;
+    } else {
+      merged.push(t);
+    }
+  }
+
+  const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+  const manIdx = merged.findIndex((t) => MANUFACTURERS.has(t.toLowerCase()));
+  if (manIdx < 0) {
+    return { miss: false, registration, owner: merged.map(cap).join(' ') || null, typeLong: null, manufacturer: null, photoUrl: photo.thumbnail_large.src, source: 'planespotters' };
+  }
+  const owner = merged.slice(0, manIdx).map(cap).join(' ') || null;
+  const manufacturer = cap(merged[manIdx]);
+  const typeLong = merged.slice(manIdx).map((t) => (/^[a-z]{1,3}\d/.test(t) ? t.toUpperCase() : cap(t))).join(' ');
+  return { miss: false, registration, owner, typeLong, manufacturer, photoUrl: photo.thumbnail_large.src, source: 'planespotters' };
 }
 
 /** Normalize an adsbdb /callsign response into a route object. */
@@ -178,11 +238,37 @@ export class AirInfoService {
       if (error?.status === 404 || error?.status === 400) {
         entry = { miss: true, fetchedAt: nowMs() };
       } else {
-        throw error;
+        // Primary source unavailable (network / 5xx): degrade to planespotters
+        // so the UI still shows registration, operator and a photo.
+        entry = await this._lookupAircraftFallback(hex);
       }
     }
     this.aircraftCache.set(hex, entry);
     if (!entry.miss) this._emit('aircraft', { hex, info: entry });
+  }
+
+  async _lookupAircraftFallback(hex) {
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+      let raw;
+      try {
+        const res = await fetch(`${PSP_BASE}/${encodeURIComponent(hex)}`, {
+          signal: controller.signal,
+          headers: { 'user-agent': PSP_UA },
+        });
+        if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
+        raw = await res.json();
+      } finally {
+        clearTimeout(timer);
+      }
+      const entry = normalizePlanespotters(raw);
+      if (!entry.miss) console.log(`[airinfo] ${hex} served by planespotters fallback`);
+      return { ...entry, fetchedAt: nowMs() };
+    } catch (fallbackError) {
+      console.warn(`[airinfo] ${hex} fallback also failed: ${fallbackError?.message}`);
+      throw fallbackError;
+    }
   }
 
   async _lookupRoute(callsign) {

@@ -63,6 +63,14 @@ const info = computed(() => {
   };
 });
 
+/* Fallback entries (planespotters) lack the ICAO type code; show the model
+   segment of the long name instead, e.g. "Airbus A320-214" -> "A320-214". */
+const shortType = computed(() => {
+  const t = (info.value.typeLong || '').split(/\s+/).filter(Boolean);
+  const manIdx = t.findIndex((x) => /^(airbus|boeing|embraer|comac|atr|bombardier)/i.test(x));
+  return manIdx >= 0 ? t[manIdx + 1] || null : null;
+});
+
 const hasInfo = computed(() => Boolean(info.value.reg || info.value.icaoType));
 
 const route = computed(() => {
@@ -430,7 +438,7 @@ onBeforeUnmount(() => {
         <div class="airinfo-grid">
           <div class="airinfo-item">
             <span class="metric-label">机型</span>
-            <div class="metric-value"><b>{{ info.icaoType || '—' }}</b></div>
+            <div class="metric-value"><b>{{ info.icaoType || shortType || '—' }}</b></div>
             <span class="metric-sub">{{ info.typeLong || info.manufacturer || '等待档案数据' }}</span>
           </div>
           <div class="airinfo-item">
