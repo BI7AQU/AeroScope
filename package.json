@@ -1,6 +1,6 @@
 {
   "name": "aeroscope-adsb-radar",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "AeroScope — 连接 rtl1090 30003 端口并实时显示空中交通的 Web 雷达（Vue 3 + Leaflet + WebSocket）",
   "license": "GPL-3.0-or-later",

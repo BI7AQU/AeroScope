@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT_DIR = path.resolve(__dirname, '..');
-export const APP_VERSION = '1.0.0';
+export const APP_VERSION = '1.1.0';
 
 /** Minimal .env loader so the project has no runtime dependency beyond express/ws. */
 export function loadDotEnv(file = path.join(ROOT_DIR, '.env')) {
