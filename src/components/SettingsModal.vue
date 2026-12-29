@@ -12,13 +12,19 @@ const emit = defineEmits(['close', 'save', 'pick-receiver']);
 
 const cacheState = ref('idle');
 
-/** Ask the server to wipe its disk caches (aircraft / routes / photos). */
+/** Full reset: server disk caches + tracked targets + persisted config,
+    then wipe local UI preferences and reload for a clean state. */
 async function clearCache() {
   cacheState.value = 'working';
   try {
     const res = await fetch('/api/cache/clear', { method: 'POST' });
     const data = await res.json().catch(() => ({}));
-    cacheState.value = res.ok && data.ok ? 'done' : 'error';
+    if (res.ok && data.ok) {
+      window.localStorage.removeItem('aeroscope.settings.v1');
+      window.location.reload();
+      return;
+    }
+    cacheState.value = 'error';
   } catch {
     cacheState.value = 'error';
   }
@@ -428,7 +434,7 @@ onMounted(() => {
                 {{ cacheState === 'working' ? '清理中…' : cacheState === 'done' ? '已清理' : cacheState === 'error' ? '失败，点击重试' : '清理缓存' }}
               </button>
             </div>
-            <p class="section-hint is-subtle">清理机型档案、航线与照片缓存，下次显示时重新联网获取。</p>
+            <p class="section-hint is-subtle">清空档案/航线/照片缓存与当前目标列表，配置恢复初始状态，页面将自动刷新。</p>
           </section>
         </div>
 

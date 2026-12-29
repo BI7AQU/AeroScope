@@ -156,6 +156,17 @@ export class AircraftTracker {
     return removed;
   }
 
+  /** Drop every tracked target immediately; they are announced as removed on the next flush. */
+  clear() {
+    for (const hex of this.aircraft.keys()) {
+      this._dirty.delete(hex);
+      this._pendingTrail.delete(hex);
+      this._removed.add(hex);
+    }
+    this.aircraft.clear();
+    return this._removed.size;
+  }
+
   /** Full state for new WebSocket clients and REST responses. */
   snapshot() {
     return Array.from(this.aircraft.values(), (aircraft) => ({

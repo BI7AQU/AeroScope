@@ -234,7 +234,8 @@ app.get('/api/photo/:hex', async (req, res) => {
   res.send(buf);
 });
 
-/** Clear on-disk lookup caches (aircraft profiles, routes, photos). */
+/** Clear on-disk lookup caches (aircraft profiles, routes, photos), tracked
+    targets and per-aircraft enrichment state. */
 app.post('/api/cache/clear', (req, res) => {
   const cleared = {};
   for (const dir of ['aircraft', 'routes', 'photos']) {
@@ -252,6 +253,21 @@ app.post('/api/cache/clear', (req, res) => {
       console.warn(`[cache] clear ${dir} failed:`, error?.message);
       cleared[dir] = -1;
     }
+  }
+  const targets = tracker.clear();
+  cleared.targets = targets;
+  // Reset persisted config (target timeout) back to defaults as well.
+  try {
+    const settingsPath = path.join(config.dataDir, 'settings.json');
+    if (fs.existsSync(settingsPath)) {
+      fs.rmSync(settingsPath, { force: true });
+      cleared.settings = 1;
+    }
+    tracker.setTtl(300000);
+    config.aircraftTtlMs = 300000;
+  } catch (error) {
+    console.warn('[cache] clear settings failed:', error?.message);
+    cleared.settings = -1;
   }
   const ok = Object.values(cleared).every((n) => n >= 0);
   sendJson(res, ok ? 200 : 500, { ok, cleared });
