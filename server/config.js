@@ -95,6 +95,8 @@ export function loadConfig({ argv = process.argv.slice(2), env = process.env } =
 
   const saved = loadSavedSettings();
 
+  const INFO_SOURCE_MODES = ['auto', 'adsbdb', 'planespotters', 'custom'];
+
   const config = {
     appVersion: APP_VERSION,
     host,
@@ -112,6 +114,8 @@ export function loadConfig({ argv = process.argv.slice(2), env = process.env } =
     receiver: envReceiver,
     receiverSource: envReceiver ? 'env' : null,
     envReceiver,
+    infoSource: INFO_SOURCE_MODES.includes(saved.infoSource) ? saved.infoSource : 'auto',
+    infoApiUrl: typeof saved.infoApiUrl === 'string' ? saved.infoApiUrl.trim() : '',
   };
 
   return config;

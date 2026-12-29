@@ -42,6 +42,7 @@ let enrichTimer = null;
 let shuttingDown = false;
 
 const airInfo = new AirInfoService({ dataDir: config.dataDir });
+airInfo.setSource(config.infoSource, config.infoApiUrl);
 const airportService = new AirportService({ dataFile: `${config.dataDir}/airports.json` });
 const photoService = new PhotoService({ dir: `${config.dataDir}/photos` });
 
@@ -110,6 +111,8 @@ function getServerMeta() {
     envReceiver: config.envReceiver,
     ttlMs: config.aircraftTtlMs,
     trailMax: config.trailMax,
+    infoSource: airInfo.sourceMode,
+    infoApiUrl: airInfo.sourceApiUrl,
     version: APP_VERSION,
     startedAt,
     source: { host: config.feedHost, port: config.feedPort },
@@ -185,22 +188,43 @@ app.get('/api/aircraft', (req, res) => {
   sendJson(res, 200, buildSnapshot());
 });
 
-/** Persist a UI setting: currently the stale-target timeout (ms). */
+/** Persist UI settings: stale-target timeout and aircraft-info source. */
 app.post('/api/settings', (req, res) => {
-  const ttlMs = Number(req.body?.ttlMs);
-  if (!Number.isFinite(ttlMs) || ttlMs < 30000 || ttlMs > 7200000) {
-    sendJson(res, 400, { error: 'ttlMs 必须是 30000–7200000 之间的毫秒数' });
+  const body = req.body || {};
+  const update = {};
+
+  if (body.ttlMs !== undefined) {
+    const ttlMs = Number(body.ttlMs);
+    if (!Number.isFinite(ttlMs) || ttlMs < 30000 || ttlMs > 7200000) {
+      sendJson(res, 400, { error: 'ttlMs 必须是 30000–7200000 之间的毫秒数' });
+      return;
+    }
+    const rounded = Math.round(ttlMs);
+    tracker.setTtl(rounded);
+    config.aircraftTtlMs = rounded;
+    update.ttlMs = rounded;
+  }
+
+  let applied = null;
+  if (body.infoSource !== undefined || body.infoApiUrl !== undefined) {
+    const mode = body.infoSource !== undefined ? String(body.infoSource) : airInfo.sourceMode;
+    const apiUrl = body.infoApiUrl !== undefined ? String(body.infoApiUrl) : airInfo.sourceApiUrl;
+    applied = airInfo.setSource(mode, apiUrl);
+    update.infoSource = applied.mode;
+    update.infoApiUrl = applied.apiUrl;
+  }
+
+  if (!Object.keys(update).length) {
+    sendJson(res, 400, { error: '没有可保存的设置项' });
     return;
   }
-  const rounded = Math.round(ttlMs);
-  tracker.setTtl(rounded);
-  config.aircraftTtlMs = rounded;
+
   try {
-    saveSettings({ ttlMs: rounded });
+    saveSettings(update);
   } catch (error) {
     console.warn('[settings] persist failed:', error?.message);
   }
-  sendJson(res, 200, { ok: true, ttlMs: rounded });
+  sendJson(res, 200, { ok: true, ttlMs: update.ttlMs ?? config.aircraftTtlMs, infoSource: airInfo.sourceMode, infoApiUrl: airInfo.sourceApiUrl });
 });
 
 /** Airports inside the current map view (WGS-84 bbox), with runways on demand. */

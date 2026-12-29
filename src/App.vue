@@ -238,24 +238,37 @@ function applySettings(next) {
   const beforeLat = before?.lat ?? null;
   const beforeLon = before?.lon ?? null;
 
-  const { ttlMs, ...rest } = next;
+  const { ttlMs, infoSource, infoApiUrl, ...rest } = next;
   Object.assign(settings, rest);
   persistSettings();
   settingsOpen.value = false;
 
-  // Target TTL is a server-side setting: persist via the API (the server keeps
-  // it in server/data/settings.json so it survives restarts).
-  if (Number.isFinite(ttlMs) && ttlMs !== server.value?.ttlMs) {
+  // TTL and the aircraft-info source are server-side settings: persist via the
+  // API (the server keeps them in server/data/settings.json across restarts).
+  const serverUpdate = {};
+  if (Number.isFinite(ttlMs) && ttlMs !== server.value?.ttlMs) serverUpdate.ttlMs = ttlMs;
+  if (
+    infoSource !== undefined &&
+    (infoSource !== server.value?.infoSource || (infoApiUrl || '') !== (server.value?.infoApiUrl || ''))
+  ) {
+    serverUpdate.infoSource = infoSource;
+    serverUpdate.infoApiUrl = infoApiUrl || '';
+  }
+  if (Object.keys(serverUpdate).length) {
     fetch('/api/settings', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ ttlMs }),
+      body: JSON.stringify(serverUpdate),
     })
-      .then((res) => (res.ok ? null : Promise.reject(new Error(`HTTP ${res.status}`))))
-      .then(() => {
-        if (server.value) server.value.ttlMs = ttlMs;
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
+      .then((data) => {
+        if (server.value && data) {
+          if (data.ttlMs != null) server.value.ttlMs = data.ttlMs;
+          server.value.infoSource = data.infoSource;
+          server.value.infoApiUrl = data.infoApiUrl;
+        }
       })
-      .catch((error) => console.warn('[settings] TTL 同步失败:', error?.message));
+      .catch((error) => console.warn('[settings] 服务端设置同步失败:', error?.message));
   }
 
   const after = receiver.value;

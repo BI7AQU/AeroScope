@@ -142,11 +142,18 @@ export function normalizeRoute(raw, callsign) {
   };
 }
 
+/** Aircraft info source modes exposed in the settings UI. */
+export const INFO_SOURCE_MODES = ['auto', 'adsbdb', 'planespotters', 'custom'];
+
 /**
  * Aircraft info + route lookup service. Sources: adsbdb.com public API (aircraft
  * by ICAO hex, flight route by callsign). FR24/飞常准 are reachable from the UI
  * via direct registration links; their pages cannot be scraped server-side
  * (Cloudflare). Everything is cached on disk for offline reuse.
+ *
+ * Source selection (settings UI): 'auto' tries adsbdb and degrades to
+ * planespotters on network/5xx errors; 'adsbdb' / 'planespotters' pin one
+ * source; 'custom' points at an adsbdb-compatible base URL.
  */
 export class AirInfoService {
   constructor({ dataDir } = {}) {
@@ -157,6 +164,33 @@ export class AirInfoService {
     this.retryAfter = new Map(); // hex/callsign -> earliest retry ts
     this.running = false;
     this.listeners = new Set();
+    this.sourceMode = 'auto';
+    this.adsbdbBase = ADSBDB_BASE;
+    this.sourceApiUrl = '';
+  }
+
+  /**
+   * Apply an aircraft-info source preference. Returns the actually applied
+   * values (invalid custom URLs degrade to 'auto') so callers can echo them.
+   */
+  setSource(mode, apiUrl = '') {
+    const normalized = INFO_SOURCE_MODES.includes(mode) ? mode : 'auto';
+    let url = String(apiUrl || '').trim().replace(/\/+$/, '');
+    if (normalized === 'custom') {
+      if (!/^https?:\/\/.+/i.test(url)) {
+        this.sourceMode = 'auto';
+        this.adsbdbBase = ADSBDB_BASE;
+        this.sourceApiUrl = '';
+        return { mode: this.sourceMode, apiUrl: '' };
+      }
+      this.adsbdbBase = url;
+      this.sourceApiUrl = url;
+    } else {
+      this.adsbdbBase = ADSBDB_BASE;
+      this.sourceApiUrl = '';
+    }
+    this.sourceMode = normalized;
+    return { mode: this.sourceMode, apiUrl: this.sourceApiUrl };
   }
 
   on(event, fn) {
@@ -231,16 +265,23 @@ export class AirInfoService {
 
   async _lookupAircraft(hex) {
     let entry;
-    try {
-      const raw = await fetchJson(`${ADSBDB_BASE}/aircraft/${encodeURIComponent(hex)}`);
-      entry = { ...normalizeAircraft(raw, hex), fetchedAt: nowMs() };
-    } catch (error) {
-      if (error?.status === 404 || error?.status === 400) {
-        entry = { miss: true, fetchedAt: nowMs() };
-      } else {
-        // Primary source unavailable (network / 5xx): degrade to planespotters
-        // so the UI still shows registration, operator and a photo.
-        entry = await this._lookupAircraftFallback(hex);
+    if (this.sourceMode === 'planespotters') {
+      entry = await this._lookupAircraftFallback(hex);
+    } else {
+      try {
+        const raw = await fetchJson(`${this.adsbdbBase}/aircraft/${encodeURIComponent(hex)}`);
+        entry = { ...normalizeAircraft(raw, hex), fetchedAt: nowMs() };
+      } catch (error) {
+        if (error?.status === 404 || error?.status === 400) {
+          entry = { miss: true, fetchedAt: nowMs() };
+        } else if (this.sourceMode === 'adsbdb') {
+          // Source pinned to adsbdb: no silent degradation.
+          throw error;
+        } else {
+          // Primary source unavailable (network / 5xx): degrade to planespotters
+          // so the UI still shows registration, operator and a photo.
+          entry = await this._lookupAircraftFallback(hex);
+        }
       }
     }
     this.aircraftCache.set(hex, entry);
@@ -273,14 +314,20 @@ export class AirInfoService {
 
   async _lookupRoute(callsign) {
     let entry;
-    try {
-      const raw = await fetchJson(`${ADSBDB_BASE}/callsign/${encodeURIComponent(callsign)}`);
-      entry = { ...normalizeRoute(raw, callsign), fetchedAt: nowMs() };
-    } catch (error) {
-      if (error?.status === 404 || error?.status === 400) {
-        entry = { miss: true, fetchedAt: nowMs() };
-      } else {
-        throw error;
+    if (this.sourceMode === 'planespotters') {
+      // planespotters has no route endpoint; report a short-lived miss so the
+      // UI stops retrying while the pinned source is active.
+      entry = { miss: true, fetchedAt: nowMs() };
+    } else {
+      try {
+        const raw = await fetchJson(`${this.adsbdbBase}/callsign/${encodeURIComponent(callsign)}`);
+        entry = { ...normalizeRoute(raw, callsign), fetchedAt: nowMs() };
+      } catch (error) {
+        if (error?.status === 404 || error?.status === 400) {
+          entry = { miss: true, fetchedAt: nowMs() };
+        } else {
+          throw error;
+        }
       }
     }
     this.routeCache.set(callsign, entry);

@@ -46,6 +46,10 @@ const draft = reactive({
   showAirports: Boolean(props.settings.showAirports),
   airportCode: props.settings.airportCode === 'icao' ? 'icao' : 'iata',
   ttlSec: String(Math.round((props.server?.ttlMs || 300000) / 1000)),
+  infoSource: ['auto', 'adsbdb', 'planespotters', 'custom'].includes(props.server?.infoSource)
+    ? props.server.infoSource
+    : 'auto',
+  infoApiUrl: String(props.server?.infoApiUrl || ''),
   receiverLat: initialCoord(props.settings.receiverLat, props.server.receiver?.lat),
   receiverLon: initialCoord(props.settings.receiverLon, props.server.receiver?.lon),
 });
@@ -75,6 +79,8 @@ function resetDefaults() {
   draft.showAirports = true;
   draft.airportCode = 'iata';
   draft.ttlSec = String(Math.round((props.server?.ttlMs || 300000) / 1000));
+  draft.infoSource = 'auto';
+  draft.infoApiUrl = '';
   const rx = serverReceiver();
   draft.receiverLat = rx ? String(rx.lat) : '';
   draft.receiverLon = rx ? String(rx.lon) : '';
@@ -119,6 +125,13 @@ function save() {
     ttlMs = Math.round(sec * 1000);
   }
 
+  let infoApiUrl = String(draft.infoApiUrl ?? '').trim();
+  if (draft.infoSource === 'custom' && !/^https?:\/\/.+/i.test(infoApiUrl)) {
+    error.value = '自定义 API 需填写 http(s) 开头的接口地址，例如 https://api.adsbdb.com/v0。';
+    return;
+  }
+  if (draft.infoSource !== 'custom') infoApiUrl = '';
+
   emit('save', {
     provider: PROVIDER_KEYS.includes(draft.provider) ? draft.provider : 'tencent',
     showLabels: Boolean(draft.showLabels),
@@ -128,6 +141,8 @@ function save() {
     showAirports: Boolean(draft.showAirports),
     airportCode: draft.airportCode === 'icao' ? 'icao' : 'iata',
     ttlMs,
+    infoSource: draft.infoSource,
+    infoApiUrl,
     receiverLat,
     receiverLon,
   });
@@ -363,6 +378,67 @@ onMounted(() => {
                 aria-label="目标超时秒数"
               />
             </div>
+          </section>
+
+          <section class="settings-section">
+            <h3>档案数据源</h3>
+            <div class="seg-control seg-control--wrap" role="radiogroup" aria-label="档案数据来源">
+              <button
+                type="button"
+                role="radio"
+                :aria-checked="draft.infoSource === 'auto'"
+                :class="{ 'is-active': draft.infoSource === 'auto' }"
+                @click="draft.infoSource = 'auto'"
+              >
+                自动
+              </button>
+              <button
+                type="button"
+                role="radio"
+                :aria-checked="draft.infoSource === 'adsbdb'"
+                :class="{ 'is-active': draft.infoSource === 'adsbdb' }"
+                @click="draft.infoSource = 'adsbdb'"
+              >
+                adsbdb
+              </button>
+              <button
+                type="button"
+                role="radio"
+                :aria-checked="draft.infoSource === 'planespotters'"
+                :class="{ 'is-active': draft.infoSource === 'planespotters' }"
+                @click="draft.infoSource = 'planespotters'"
+              >
+                planespotters
+              </button>
+              <button
+                type="button"
+                role="radio"
+                :aria-checked="draft.infoSource === 'custom'"
+                :class="{ 'is-active': draft.infoSource === 'custom' }"
+                @click="draft.infoSource = 'custom'"
+              >
+                自定义 API
+              </button>
+            </div>
+
+            <label v-if="draft.infoSource === 'custom'" class="input-field info-api-field">
+              <span>接口地址（adsbdb 兼容格式）</span>
+              <input
+                v-model="draft.infoApiUrl"
+                type="text"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="https://api.adsbdb.com/v0"
+                aria-label="自定义档案 API 地址"
+              />
+            </label>
+            <p v-else class="section-hint is-subtle">
+              {{ draft.infoSource === 'auto'
+                ? '优先 adsbdb，故障时自动降级到 planespotters。'
+                : draft.infoSource === 'adsbdb'
+                  ? '仅使用 adsbdb，故障时不再降级。'
+                  : '仅使用 planespotters（注册号/机型/照片，无航线）。' }}
+            </p>
           </section>
 
           <section class="settings-section">
