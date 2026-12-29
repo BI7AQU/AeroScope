@@ -11,3 +11,4 @@ server/data/aircraft/
 server/data/routes/
 server/data/photos/
 server/data/settings.json
+dist-release/
